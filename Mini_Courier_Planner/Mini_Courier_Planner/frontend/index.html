@@ -1,0 +1,184 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Mini-Courier Planner</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=Public+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <svg class="brand-mark" viewBox="0 0 40 40" aria-hidden="true">
+        <rect x="4" y="10" width="22" height="18" rx="2"/>
+        <path d="M26 15h6l4 6v7H26z"/>
+        <circle cx="11" cy="30" r="3.5"/><circle cx="30" cy="30" r="3.5"/>
+      </svg>
+      <div>
+        <h1>Mini-Courier Planner</h1>
+        <p>Plan which parcels to load and the order to deliver them</p>
+      </div>
+    </div>
+    <div class="topbar-stats" id="topbarStats"></div>
+  </header>
+
+  <div class="layout">
+    <nav class="pipeline" aria-label="Planner steps">
+      <p class="pipeline-title">Planning steps</p>
+      <ol>
+        <li><button data-view="parcels" class="active"><span class="stop">1</span><span><b>Parcels</b><small>Edit the day's shipments</small></span></button></li>
+        <li><button data-view="sort"><span class="stop">2</span><span><b>Prioritize</b><small>Insertion &amp; bubble sort</small></span></button></li>
+        <li><button data-view="pack"><span class="stop">3</span><span><b>Load the van</b><small>0/1 knapsack (DP)</small></span></button></li>
+        <li><button data-view="network"><span class="stop">4</span><span><b>Shortest paths</b><small>Dijkstra</small></span></button></li>
+        <li><button data-view="route"><span class="stop">5</span><span><b>Delivery route</b><small>Nearest-neighbour TSP</small></span></button></li>
+      </ol>
+      <button data-view="perf" class="perf-link"><span class="stop stop-alt">⏱</span><span><b>Performance</b><small>Runtime benchmarks</small></span></button>
+    </nav>
+
+    <main>
+      <div id="alert" class="alert" role="alert" hidden></div>
+
+      <!-- 1. Parcels -->
+      <section class="view active" id="view-parcels">
+        <div class="view-head">
+          <div>
+            <h2>Today's parcels</h2>
+            <p>Change any value and every later step re-runs on your edits. Changes stay in the browser until you save them to <code>data/parcels.json</code>.</p>
+          </div>
+          <div class="capacity-field">
+            <label for="capacityInput">Van capacity</label>
+            <div class="unit-input"><input id="capacityInput" type="number" min="0" step="1"><span>kg</span></div>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table class="data-table" id="parcelTable">
+            <thead><tr><th>ID</th><th>Weight (kg)</th><th>Priority (1–5)</th><th>Deadline (h)</th><th>Value</th><th>Destination</th><th><span class="sr-only">Remove</span></th></tr></thead>
+            <tbody></tbody>
+          </table>
+        </div>
+        <div class="actions">
+          <button class="btn" id="addParcel">Add parcel</button>
+          <span class="spacer"></span>
+          <button class="btn btn-quiet" id="resetData">Reload from file</button>
+          <button class="btn btn-primary" id="saveData">Save to parcels.json</button>
+        </div>
+      </section>
+
+      <!-- 2. Sort -->
+      <section class="view" id="view-sort">
+        <div class="view-head">
+          <div>
+            <h2>Prioritize parcels</h2>
+            <p>Both sorts are stable and produce the same order; compare how long each takes. Ties break on the other field, then on ID.</p>
+          </div>
+        </div>
+        <div class="controls">
+          <fieldset class="segmented">
+            <legend>Algorithm</legend>
+            <label><input type="radio" name="sortAlg" value="insertion" checked><span>Insertion sort</span></label>
+            <label><input type="radio" name="sortAlg" value="bubble"><span>Bubble sort</span></label>
+          </fieldset>
+          <fieldset class="segmented">
+            <legend>Order by</legend>
+            <label><input type="radio" name="sortBy" value="priority" checked><span>Highest priority first</span></label>
+            <label><input type="radio" name="sortBy" value="deadline"><span>Earliest deadline first</span></label>
+          </fieldset>
+          <button class="btn btn-primary" id="runSort">Sort parcels</button>
+        </div>
+        <div id="sortResult" class="result"></div>
+      </section>
+
+      <!-- 3. Knapsack -->
+      <section class="view" id="view-pack">
+        <div class="view-head">
+          <div>
+            <h2>Load the van</h2>
+            <p>The 0/1 knapsack picks the set of parcels with the highest total value that fits the van's capacity. Priority and deadline are not used here.</p>
+          </div>
+          <button class="btn btn-primary" id="runPack">Find best load</button>
+        </div>
+        <div id="packResult" class="result"></div>
+      </section>
+
+      <!-- 4. Dijkstra -->
+      <section class="view" id="view-network">
+        <div class="view-head">
+          <div>
+            <h2>Shortest paths</h2>
+            <p>Dijkstra with a min-heap finds the shortest distance from one stop to every other. Click a stop on the map or a row in the table to trace its path.</p>
+          </div>
+          <div class="capacity-field">
+            <label for="sourceSelect">Start from</label>
+            <select id="sourceSelect"></select>
+          </div>
+        </div>
+        <div class="split">
+          <div class="map-card"><svg id="networkMap" class="map" role="img" aria-label="Delivery network map"></svg>
+            <div class="legend"><span><i class="lg lg-edge"></i>Road (km)</span><span><i class="lg lg-tree"></i>Shortest-path tree</span><span><i class="lg lg-path"></i>Selected path</span></div>
+          </div>
+          <div id="dijkstraResult" class="result"></div>
+        </div>
+      </section>
+
+      <!-- 5. Route -->
+      <section class="view" id="view-route">
+        <div class="view-head">
+          <div>
+            <h2>Delivery route</h2>
+            <p>The full plan: load the best parcels, compute shortest paths between their stops, then visit the nearest unvisited stop each time and return to the depot.</p>
+          </div>
+          <div class="head-actions">
+            <button class="btn" id="playRoute" disabled>Play route</button>
+            <button class="btn btn-primary" id="runPlan">Build plan</button>
+          </div>
+        </div>
+        <div id="planStats" class="stat-strip"></div>
+        <div class="split">
+          <div class="map-card"><svg id="routeMap" class="map" role="img" aria-label="Delivery route map"></svg>
+            <div class="legend"><span><i class="lg lg-edge"></i>Road (km)</span><span><i class="lg lg-route"></i>Delivery route</span><span><i class="lg lg-stop"></i>Has a parcel</span></div>
+          </div>
+          <div id="planResult" class="result"></div>
+        </div>
+      </section>
+
+      <!-- Performance -->
+      <section class="view" id="view-perf">
+        <div class="view-head">
+          <div>
+            <h2>Performance</h2>
+            <p>Median of 3 runs per input size, read from <code>results/performance_results.csv</code>. Re-running overwrites that file with timings from this machine.</p>
+          </div>
+          <button class="btn btn-primary" id="runBench">Run benchmarks</button>
+        </div>
+        <div class="perf-controls">
+          <fieldset class="segmented">
+            <legend>Time axis</legend>
+            <label><input type="radio" name="scale" value="log" checked><span>Log scale</span></label>
+            <label><input type="radio" name="scale" value="linear"><span>Linear</span></label>
+          </fieldset>
+        </div>
+        <div class="chart-card"><svg id="perfChart" class="chart" role="img" aria-label="Runtime chart"></svg><div id="perfLegend" class="legend"></div></div>
+        <h3 class="sub">Complexity</h3>
+        <div class="table-wrap">
+          <table class="data-table plain">
+            <thead><tr><th>Algorithm</th><th>Used for</th><th>Time</th><th>Space</th></tr></thead>
+            <tbody>
+              <tr><td>Insertion sort</td><td>Prioritizing parcels</td><td>O(n²) worst, O(n) best</td><td>O(n) copy</td></tr>
+              <tr><td>Bubble sort (early stop)</td><td>Prioritizing parcels</td><td>O(n²) worst, O(n) best</td><td>O(n) copy</td></tr>
+              <tr><td>0/1 knapsack DP</td><td>Choosing the van load</td><td>O(n·W)</td><td>O(n·W)</td></tr>
+              <tr><td>Dijkstra (binary heap)</td><td>Shortest paths per source</td><td>O((V+E) log V)</td><td>O(V)</td></tr>
+              <tr><td>Repeated Dijkstra</td><td>Distances between stops</td><td>O(k·(V+E) log V)</td><td>O(k²)</td></tr>
+              <tr><td>Nearest-neighbour TSP</td><td>Visit order</td><td>O(k²)</td><td>O(k)</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>
